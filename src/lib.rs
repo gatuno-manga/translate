@@ -7,4 +7,5 @@ pub mod ocr;
 pub mod onnx;
 pub mod pipeline;
 pub mod render;
+pub mod service;
 pub mod translator;
