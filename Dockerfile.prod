@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1.4
+# Stage 1: build the worker. ort links a prebuilt static ONNX Runtime that needs glibc 2.38+
+# and GCC 13's libstdc++, so the images are Debian trixie: not Alpine, and not bookworm.
+FROM rust:1-trixie AS builder
+
+# librdkafka is compiled from source with CMake (rdkafka's cmake-build feature).
+RUN apt-get update && apt-get install -y --no-install-recommends cmake \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/app/target \
+    cargo build --release --locked --bin translate-worker \
+    && cp target/release/translate-worker /translate-worker
+
+# Stage 2: models and font, pinned by revision and checked by sha256 (~875 MB). A separate
+# stage keeps this layer cached while the code changes.
+FROM debian:trixie-slim AS models
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/*
+COPY scripts/download-models.sh /download-models.sh
+RUN MODELS_DIR=/models /download-models.sh
+
+# Stage 3: runtime
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --uid 10001 --home-dir /app --no-create-home appuser
+
+WORKDIR /app
+COPY --from=models /models /models
+COPY --from=builder --chown=appuser:appuser /translate-worker .
+
+USER appuser
+ENV APP_ENV=production MODELS_DIR=/models
+
+# Health and metrics
+EXPOSE 8081
+
+ENTRYPOINT ["./translate-worker"]

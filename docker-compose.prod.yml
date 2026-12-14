@@ -1,0 +1,22 @@
+name: gatuno
+
+services:
+  translate:
+    build:
+      context: .
+      dockerfile: Dockerfile.prod
+    env_file:
+      - .env
+    ports:
+      - "${HEALTH_EXTERNAL_PORT:-8086}:8081"
+    networks:
+      - gatuno_gatuno-net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # SIGTERM lets the page being translated finish (one LLM call) before the worker exits;
+    # the chapter is then redelivered. Docker's default 10 s is shorter than a slow call.
+    stop_grace_period: 3m
+
+networks:
+  gatuno_gatuno-net:
+    external: true
